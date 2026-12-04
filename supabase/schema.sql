@@ -136,3 +136,11 @@ end $$;
 drop trigger if exists lesson_courses_copy_members on lesson_courses;
 create trigger lesson_courses_copy_members after insert on lesson_courses
   for each row execute function lesson_courses_copy_members();
+
+-- ─────────────────────────────────────────────
+-- 레슨 삭제는 어드민 페이지(/admin, 서버의 secret key)에서만 (2026-12-04)
+-- 묶음 삭제 · 하루 빼기 모두 어드민. 앱(anon 키)은 레슨 묶음을 지울 수 없다.
+-- (레슨 인원 빼기 ✕ 는 앱에서 그대로 가능)
+-- ─────────────────────────────────────────────
+drop policy if exists "anyone can delete" on lesson_courses;
+revoke delete on lesson_courses from anon, authenticated;

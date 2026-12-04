@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { checkAdmin, login, logout, updateCourseFee } from "./actions";
+import { checkAdmin, deleteCourse, deleteLessonDate, login, logout, updateCourseFee } from "./actions";
 import { supabase } from "@/lib/supabase";
-import { label, weekdayText, type LessonCourse } from "@/lib/lessons";
+import { label, shortLabel, weekdayText, type LessonCourse } from "@/lib/lessons";
 
-type Course = Omit<LessonCourse, "lesson_members">;
+type Course = Omit<LessonCourse, "lesson_members"> & { lesson_members: { id: number }[] };
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
@@ -92,18 +92,18 @@ function AdminHome(props: { onLogout: () => void }) {
   }, []);
 
   const fetchCourses = useCallback(
-    () => supabase.from("lesson_courses").select("*").order("id", { ascending: false }).then(applyResult),
+    () => supabase.from("lesson_courses").select("*, lesson_members(id)").order("id", { ascending: false }).then(applyResult),
     [applyResult],
   );
 
   useEffect(() => {
-    supabase.from("lesson_courses").select("*").order("id", { ascending: false }).then(applyResult);
+    supabase.from("lesson_courses").select("*, lesson_members(id)").order("id", { ascending: false }).then(applyResult);
   }, [applyResult]);
 
   return (
     <>
       <div className="mt-2 flex items-center justify-between">
-        <p className="text-[17px] text-zinc-500">레슨비 · 입금 계좌</p>
+        <p className="text-[17px] text-zinc-500">레슨비 · 입금 계좌 · 레슨 삭제</p>
         <button onClick={props.onLogout} className="rounded-full bg-zinc-100 px-4 py-2 text-[15px] text-zinc-600">
           로그아웃
         </button>
@@ -123,8 +123,9 @@ function AdminHome(props: { onLogout: () => void }) {
       ) : (
         <ul className="mt-6 space-y-4">
           {courses.map((c, i) => (
-            <li key={c.id}>
+            <li key={c.id} className="rounded-3xl border border-zinc-100 p-4">
               <CourseFeeForm course={c} latest={i === 0} onSaved={fetchCourses} />
+              <CourseDelete course={c} onDeleted={fetchCourses} />
             </li>
           ))}
         </ul>
@@ -158,7 +159,7 @@ function CourseFeeForm(props: { course: Course; latest: boolean; onSaved: () => 
 
   const dates = course.lesson_dates;
   return (
-    <form onSubmit={save} className="rounded-3xl border border-zinc-100 p-4">
+    <form onSubmit={save}>
       <div className="mb-3 flex items-baseline justify-between gap-2">
         <p className="text-[17px] font-semibold">
           {label(dates[0])} ~ {label(dates[dates.length - 1])}
@@ -198,5 +199,84 @@ function CourseFeeForm(props: { course: Course; latest: boolean; onSaved: () => 
         {message && <span className={`text-[15px] ${message.ok ? "text-teal-700" : "text-rose-600"}`}>{message.text}</span>}
       </div>
     </form>
+  );
+}
+
+/** 레슨 삭제: 날짜 칩의 ✕ = 그날 하루만 빼기, [묶음 삭제] = 묶음 통째로 (인원 · 참여 여부 포함) */
+function CourseDelete(props: { course: Course; onDeleted: () => void }) {
+  const { course } = props;
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dates = course.lesson_dates;
+
+  async function run(fn: () => Promise<{ ok: true } | { ok: false; error: string }>) {
+    setBusy(true);
+    setError(null);
+    const res = await fn();
+    setBusy(false);
+    if (res.ok) props.onDeleted();
+    else setError(res.error);
+  }
+
+  function removeDay(d: string, round: number) {
+    if (dates.length === 1) {
+      setError("마지막 하루는 뺄 수 없어요. 아래 [묶음 삭제]를 눌러 주세요.");
+      return;
+    }
+    if (!confirm(`${round}회 ${label(d)} 레슨을 뺄까요?\n${dates.length}회 → ${dates.length - 1}회가 되고, 뒤 회차가 하나씩 당겨져요.`)) return;
+    void run(() => deleteLessonDate(course.id, d));
+  }
+
+  function removeCourse() {
+    const people = course.lesson_members.length;
+    const msg =
+      `${label(dates[0])} ~ ${label(dates[dates.length - 1])} 레슨 ${dates.length}회를 통째로 삭제할까요?` +
+      (people ? `\n레슨 인원 ${people}명과 참여 여부도 같이 지워져요.` : "") +
+      "\n되돌릴 수 없어요.";
+    if (!confirm(msg)) return;
+    void run(() => deleteCourse(course.id));
+  }
+
+  return (
+    <div className="mt-4 border-t border-zinc-100 pt-3">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="text-[15px] text-zinc-500 underline-offset-4 hover:underline"
+      >
+        {open ? "레슨 삭제 닫기" : "레슨 삭제…"}
+      </button>
+      {open && (
+        <div className="mt-3">
+          <p className="mb-2 text-[14px] text-zinc-500">취소된 날의 ✕ 를 누르면 그날만 빠져요.</p>
+          <div className="flex flex-wrap gap-1.5">
+            {dates.map((d, i) => (
+              <span key={d} className="flex items-center gap-1 rounded-full bg-zinc-100 py-1 pl-3 pr-1 text-[14px] tabular-nums">
+                <span className="text-zinc-400">{i + 1}회</span> {shortLabel(d)}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => removeDay(d, i + 1)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-zinc-400 hover:bg-rose-100 hover:text-rose-600 disabled:opacity-30"
+                  aria-label={`${i + 1}회 ${label(d)} 빼기`}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={removeCourse}
+            className="mt-4 w-full rounded-full border border-rose-200 bg-rose-50 py-3 text-[15px] font-semibold text-rose-600 disabled:opacity-30"
+          >
+            {busy ? "삭제 중…" : "묶음 삭제 (전체)"}
+          </button>
+          {error && <p className="mt-2 text-[14px] text-rose-600">{error}</p>}
+        </div>
+      )}
+    </div>
   );
 }
