@@ -2,13 +2,17 @@ import { HOLIDAYS } from "@/lib/holidays";
 
 // 레슨: 요일 2개 · 횟수 · 시작일로 묶음 등록. 날짜 문자열은 모두 로컬 기준 "YYYY-MM-DD".
 
-// TODO: 실제 레슨 시간으로 바꾸기 (아직 확정 전)
+// 레슨 시간 (2026-12-04 확정)
 export const LESSON_TIME = "저녁 7시 ~ 9시";
 export const DEFAULT_COUNT = 10;
 export const MAX_COUNT = 30;
 export const DOW = "일월화수목금토";
 
-export type LessonMember = { id: number; course_id: number; name: string; created_at: string };
+/** 참여 여부: 새 레슨에 지난 인원을 가져오면 "확인 전", 직접 추가하면 "참여" */
+export const ATTENDS = ["확인 전", "참여", "불참"] as const;
+export type Attend = (typeof ATTENDS)[number];
+
+export type LessonMember = { id: number; course_id: number; name: string; attend: Attend; created_at: string };
 export type LessonCourse = {
   id: number;
   weekdays: number[];

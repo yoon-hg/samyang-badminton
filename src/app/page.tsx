@@ -12,11 +12,13 @@ import {
   LESSON_TIME,
   currentCourse,
   daysBetween,
+  label,
   longLabel,
   parseKey,
   roundMap,
   todayKey,
   weekdayText,
+  type Attend,
   type LessonCourse,
 } from "@/lib/lessons";
 
@@ -32,7 +34,7 @@ const TINTS = [
 function fetchCourses() {
   return supabase
     .from("lesson_courses")
-    .select("*, lesson_members(id, course_id, name, created_at)")
+    .select("*, lesson_members(id, course_id, name, attend, created_at)")
     .order("id")
     .order("id", { referencedTable: "lesson_members" });
 }
@@ -80,25 +82,40 @@ export default function LessonsPage() {
 
   const rounds = useMemo(() => roundMap(courses), [courses]);
   const course = today && courses.length ? currentCourse(courses, today) : undefined;
+  // 레슨 인원 · 레슨비는 가장 최근에 등록한 묶음 기준 (다음 레슨을 미리 등록하면 그 명단을 바로 확인)
+  const memberCourse = today && courses.length ? courses[courses.length - 1] : undefined;
   const next = today ? Object.keys(rounds).sort().find((d) => d >= today) : undefined;
   const left = today && next ? daysBetween(today, next) : null;
 
   async function addMember(e: React.FormEvent) {
     e.preventDefault();
     const n = name.trim();
-    if (!n || !course) return;
-    if (course.lesson_members.some((m) => m.name === n)) {
+    if (!n || !memberCourse) return;
+    if (memberCourse.lesson_members.some((m) => m.name === n)) {
       alert(`${n} 님은 이미 있어요`);
       return;
     }
     setAdding(true);
-    const { error } = await supabase.from("lesson_members").insert({ course_id: course.id, name: n });
+    const { error } = await supabase.from("lesson_members").insert({ course_id: memberCourse.id, name: n });
     setAdding(false);
     if (error) {
       setError(error.code === "23505" ? `${n} 님은 이미 있어요` : error.message);
       return;
     }
     setName("");
+    void load();
+  }
+
+  async function setAttend(id: number, attend: Attend) {
+    // 화면 먼저 바꾸고 저장
+    setCourses((prev) =>
+      prev.map((c) => ({ ...c, lesson_members: c.lesson_members.map((m) => (m.id === id ? { ...m, attend } : m)) })),
+    );
+    const { error } = await supabase.from("lesson_members").update({ attend }).eq("id", id);
+    if (error) {
+      setError(friendlyError(error.message));
+      alert(`저장하지 못했어요.\n${friendlyError(error.message)}`);
+    }
     void load();
   }
 
@@ -207,9 +224,9 @@ export default function LessonsPage() {
             </section>
 
             {/* 레슨비 · 계좌 */}
-            {course && (
+            {memberCourse && (
               <section className="mt-8">
-                <LessonFeeCard fee={course.lesson_fee} account={course.bank_account} />
+                <LessonFeeCard fee={memberCourse.lesson_fee} account={memberCourse.bank_account} />
               </section>
             )}
 
@@ -235,14 +252,33 @@ export default function LessonsPage() {
             </section>
 
             {/* 레슨 인원 */}
-            {course && (
+            {memberCourse && (
               <>
                 <div className="my-10 h-px bg-zinc-100" />
                 <section>
                   <div className="mb-4 flex items-baseline justify-between">
-                    <h2 className="text-xl font-bold tracking-tight">레슨 인원</h2>
-                    <span className="text-[15px] tabular-nums text-zinc-400">{course.lesson_members.length}명</span>
+                    <h2 className="text-xl font-bold tracking-tight">
+                      레슨 인원{" "}
+                      <span className="tabular-nums text-teal-700">
+                        {memberCourse.lesson_members.filter((m) => m.attend === "참여").length}명
+                      </span>
+                    </h2>
+                    <span className="text-[14px] tabular-nums text-zinc-400">
+                      {(["확인 전", "불참"] as Attend[])
+                        .map((a) => [a, memberCourse.lesson_members.filter((m) => m.attend === a).length] as const)
+                        .filter(([, n]) => n > 0)
+                        .map(([a, n]) => `${a} ${n}`)
+                        .join(" · ")}
+                    </span>
                   </div>
+                  <p className="-mt-2 mb-3 text-[14px] text-zinc-400">
+                    {label(memberCourse.lesson_dates[0])} ~ {label(memberCourse.lesson_dates[memberCourse.lesson_dates.length - 1])} 레슨
+                  </p>
+                  {memberCourse.lesson_members.some((m) => m.attend === "확인 전") && (
+                    <p className="mb-3 rounded-2xl bg-amber-50 px-4 py-3 text-[15px] text-amber-900">
+                      지난 레슨 인원을 가져왔어요. 이번에도 하는지 <b>참여 / 불참</b>을 눌러 주세요.
+                    </p>
+                  )}
                   <form
                     onSubmit={addMember}
                     className="mb-2 flex items-center rounded-full border border-zinc-200 bg-zinc-50 py-1.5 pl-5 pr-1.5 focus-within:border-zinc-900 focus-within:bg-white"
@@ -260,25 +296,50 @@ export default function LessonsPage() {
                       추가
                     </button>
                   </form>
-                  {course.lesson_members.length === 0 ? (
+                  {memberCourse.lesson_members.length === 0 ? (
                     <p className="py-6 text-center text-[15px] text-zinc-400">아직 등록된 인원이 없어요</p>
                   ) : (
                     <ul className="divide-y divide-zinc-100">
-                      {course.lesson_members.map((m, i) => (
-                        <li key={m.id} className="flex items-center gap-4 py-3.5">
+                      {memberCourse.lesson_members.map((m, i) => (
+                        <li key={m.id} className={`flex items-center gap-3 py-3.5 ${m.attend === "불참" ? "opacity-50" : ""}`}>
                           <span
-                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${
+                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[17px] font-semibold ${
                               TINTS[i % TINTS.length]
                             }`}
                           >
                             {m.name.length >= 2 ? m.name.slice(-2, -1) : m.name}
                           </span>
-                          <span className="flex-1 text-lg font-medium">{m.name}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className={`truncate text-lg font-medium ${m.attend === "불참" ? "line-through" : ""}`}>{m.name}</p>
+                            {m.attend === "확인 전" && <p className="text-[13px] font-medium text-amber-600">확인 전</p>}
+                          </div>
+                          <div className="flex shrink-0 gap-1">
+                            {(["참여", "불참"] as Attend[]).map((a) => {
+                              const on = m.attend === a;
+                              return (
+                                <button
+                                  key={a}
+                                  onClick={() => setAttend(m.id, on ? "확인 전" : a)}
+                                  aria-pressed={on}
+                                  className={`rounded-full px-3 py-2 text-[14px] font-semibold transition ${
+                                    on
+                                      ? a === "참여"
+                                        ? "bg-teal-700 text-white"
+                                        : "bg-rose-500 text-white"
+                                      : "border border-zinc-200 text-zinc-500"
+                                  }`}
+                                >
+                                  {a}
+                                </button>
+                              );
+                            })}
+                          </div>
                           <button
                             onClick={() => removeMember(m.id, m.name)}
-                            className="rounded-full px-3 py-1.5 text-[15px] text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:text-rose-600"
+                            aria-label={`${m.name} 빼기`}
                           >
-                            빼기
+                            ✕
                           </button>
                         </li>
                       ))}

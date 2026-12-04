@@ -107,3 +107,32 @@ end $$;
 drop trigger if exists lesson_courses_inherit_fee on lesson_courses;
 create trigger lesson_courses_inherit_fee before insert on lesson_courses
   for each row execute function lesson_courses_inherit_fee();
+
+-- ─────────────────────────────────────────────
+-- 레슨 인원 참여 여부 (2026-12-04)
+-- 새 레슨 묶음을 등록하면 바로 앞 묶음의 인원(불참 제외)을 "확인 전" 으로 가져온다.
+-- ─────────────────────────────────────────────
+alter table lesson_members add column if not exists attend text not null default '참여';
+alter table lesson_members drop constraint if exists lesson_members_attend_check;
+alter table lesson_members add constraint lesson_members_attend_check
+  check (attend in ('확인 전', '참여', '불참'));
+
+drop policy if exists "anyone can update" on lesson_members;
+create policy "anyone can update" on lesson_members for update using (true) with check (true);
+grant update (attend) on lesson_members to anon, authenticated;
+
+create or replace function lesson_courses_copy_members() returns trigger
+language plpgsql as $$
+begin
+  insert into lesson_members (course_id, name, attend)
+  select new.id, m.name, '확인 전'
+    from lesson_members m
+   where m.course_id = (select max(c.id) from lesson_courses c where c.id < new.id)
+     and m.attend <> '불참'
+   order by m.id;
+  return new;
+end $$;
+
+drop trigger if exists lesson_courses_copy_members on lesson_courses;
+create trigger lesson_courses_copy_members after insert on lesson_courses
+  for each row execute function lesson_courses_copy_members();
