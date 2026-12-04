@@ -18,10 +18,10 @@ export default function AdminPage() {
   }, []);
 
   return (
-    <main className="mx-auto w-full max-w-md px-6 pb-24 pt-10">
+    <main className="mx-auto w-full max-w-md px-4 min-[380px]:px-6 pb-24 pt-10">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold uppercase tracking-[0.25em] text-zinc-400">Samyang Badminton</p>
-        <Link href="/lessons" className="text-[15px] text-zinc-500 underline-offset-4 hover:underline">
+        <Link href="/" className="text-[15px] text-zinc-500 underline-offset-4 hover:underline">
           레슨 화면으로
         </Link>
       </div>

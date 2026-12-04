@@ -48,7 +48,7 @@ export default function LessonCalendar(props: {
 
     const inner = (
       <>
-        <span className={`flex h-11 w-11 items-center justify-center rounded-full text-[17px] tabular-nums transition ${circle}`}>
+        <span className={`flex aspect-square w-full max-w-11 items-center justify-center rounded-full text-[15px] tabular-nums transition min-[380px]:text-[17px] ${circle}`}>
           {d}
         </span>
         <span className="mt-0.5 max-w-full truncate px-0.5 text-[11px] font-medium tabular-nums">

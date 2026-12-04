@@ -19,7 +19,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
         precedence="default"
       />
-      <body className="min-h-full bg-white text-zinc-900">{children}</body>
+      <body className="min-h-full min-w-[320px] bg-white text-zinc-900">{children}</body>
     </html>
   );
 }

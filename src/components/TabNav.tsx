@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { href: "/", label: "줄매기" },
-  { href: "/lessons", label: "레슨" },
+  { href: "/", label: "레슨" },
+  { href: "/stringing", label: "줄매기" },
 ];
 
 export default function TabNav() {
