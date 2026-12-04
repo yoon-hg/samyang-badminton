@@ -312,28 +312,33 @@ export default function LessonsPage() {
                           <div className="min-w-0 flex-1">
                             <p className={`truncate text-lg font-medium ${m.attend === "불참" ? "line-through" : ""}`}>{m.name}</p>
                             {m.attend === "확인 전" && <p className="text-[13px] font-medium text-amber-600">확인 전</p>}
+                            {m.attend === "불참" && <p className="text-[13px] font-medium text-rose-600">불참</p>}
                           </div>
-                          <div className="flex shrink-0 gap-1">
-                            {(["참여", "불참"] as Attend[]).map((a) => {
-                              const on = m.attend === a;
-                              return (
-                                <button
-                                  key={a}
-                                  onClick={() => setAttend(m.id, on ? "확인 전" : a)}
-                                  aria-pressed={on}
-                                  className={`rounded-full px-3 py-2 text-[14px] font-semibold transition ${
-                                    on
-                                      ? a === "참여"
-                                        ? "bg-teal-700 text-white"
-                                        : "bg-rose-500 text-white"
-                                      : "border border-zinc-200 text-zinc-500"
-                                  }`}
-                                >
-                                  {a}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {m.attend === "확인 전" ? (
+                            // 확인 전: 참여 / 불참 중 하나를 누르면 정해짐
+                            <div className="flex shrink-0 gap-1">
+                              <button
+                                onClick={() => setAttend(m.id, "참여")}
+                                className="rounded-full bg-teal-700 px-3 py-2 text-[14px] font-semibold text-white"
+                              >
+                                참여
+                              </button>
+                              <button
+                                onClick={() => setAttend(m.id, "불참")}
+                                className="rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-[14px] font-semibold text-rose-600"
+                              >
+                                불참
+                              </button>
+                            </div>
+                          ) : (
+                            // 정해진 뒤: [변경] 을 누르면 다시 확인 전으로 (버튼이 다시 나옴)
+                            <button
+                              onClick={() => setAttend(m.id, "확인 전")}
+                              className="shrink-0 rounded-full px-3 py-2 text-[14px] text-zinc-400 hover:bg-zinc-100"
+                            >
+                              변경
+                            </button>
+                          )}
                           <button
                             onClick={() => removeMember(m.id, m.name)}
                             className="flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-zinc-300 hover:text-rose-600"
