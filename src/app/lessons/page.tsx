@@ -1,0 +1,328 @@
+"use client";
+
+import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
+import TabNav from "@/components/TabNav";
+import LessonCalendar, { MonthHolidays, MonthNav } from "@/components/LessonCalendar";
+import CreateCourseSheet from "@/components/CreateCourseSheet";
+import MoveLessonSheet from "@/components/MoveLessonSheet";
+import LessonFeeCard from "@/components/LessonFeeCard";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  DEFAULT_COUNT,
+  LESSON_TIME,
+  currentCourse,
+  daysBetween,
+  longLabel,
+  parseKey,
+  roundMap,
+  todayKey,
+  weekdayText,
+  type LessonCourse,
+} from "@/lib/lessons";
+
+const TINTS = [
+  "bg-rose-100 text-rose-700",
+  "bg-amber-100 text-amber-700",
+  "bg-sky-100 text-sky-700",
+  "bg-violet-100 text-violet-700",
+  "bg-emerald-100 text-emerald-700",
+  "bg-orange-100 text-orange-700",
+];
+
+function fetchCourses() {
+  return supabase
+    .from("lesson_courses")
+    .select("*, lesson_members(id, course_id, name, created_at)")
+    .order("id")
+    .order("id", { referencedTable: "lesson_members" });
+}
+
+function friendlyError(message: string) {
+  if (message.includes("Could not find the table")) {
+    return "레슨 표가 아직 Supabase 에 없어요. SQL Editor 에서 supabase/schema.sql 의 레슨 부분을 실행해 주세요.";
+  }
+  return message;
+}
+
+export default function LessonsPage() {
+  // 오늘 날짜는 브라우저에서만 정한다 (Next 16: 렌더 중 new Date() 금지)
+  const [today, setToday] = useState<string | null>(null);
+  const [view, setView] = useState<{ y: number; m: number } | null>(null);
+  const [courses, setCourses] = useState<LessonCourse[]>([]);
+  const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [moving, setMoving] = useState<{ course: LessonCourse; date: string } | null>(null);
+
+  const applyResult = useCallback((res: Awaited<ReturnType<typeof fetchCourses>>) => {
+    if (res.error) setError(friendlyError(res.error.message));
+    else {
+      setError(null);
+      setCourses(res.data as LessonCourse[]);
+    }
+    setLoading(false);
+  }, []);
+
+  const load = useCallback(() => fetchCourses().then(applyResult), [applyResult]);
+
+  useEffect(() => {
+    startTransition(() => {
+      const t = todayKey();
+      const d = parseKey(t);
+      setToday(t);
+      setView({ y: d.getFullYear(), m: d.getMonth() });
+    });
+    if (isSupabaseConfigured) fetchCourses().then(applyResult);
+  }, [applyResult]);
+
+  const rounds = useMemo(() => roundMap(courses), [courses]);
+  const course = today && courses.length ? currentCourse(courses, today) : undefined;
+  const next = today ? Object.keys(rounds).sort().find((d) => d >= today) : undefined;
+  const left = today && next ? daysBetween(today, next) : null;
+
+  async function addMember(e: React.FormEvent) {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n || !course) return;
+    if (course.lesson_members.some((m) => m.name === n)) {
+      alert(`${n} 님은 이미 있어요`);
+      return;
+    }
+    setAdding(true);
+    const { error } = await supabase.from("lesson_members").insert({ course_id: course.id, name: n });
+    setAdding(false);
+    if (error) {
+      setError(error.code === "23505" ? `${n} 님은 이미 있어요` : error.message);
+      return;
+    }
+    setName("");
+    void load();
+  }
+
+  async function removeMember(id: number, n: string) {
+    if (!confirm(`${n} 님을 레슨 인원에서 뺄까요?`)) return;
+    const { error } = await supabase.from("lesson_members").delete().eq("id", id);
+    if (error) setError(error.message);
+    void load();
+  }
+
+  async function saveCourse(weekdays: number[], dates: string[]) {
+    setSaving(true);
+    const { error } = await supabase.from("lesson_courses").insert({
+      weekdays,
+      lesson_count: dates.length,
+      lesson_dates: dates,
+      // 레슨비 · 계좌는 DB 가 가장 최근 묶음 값을 자동으로 이어받는다 (수정은 /admin)
+    });
+    setSaving(false);
+    if (error) {
+      setError(friendlyError(error.message));
+      alert(`등록하지 못했어요.\n${friendlyError(error.message)}`);
+      return;
+    }
+    setSheetOpen(false);
+    const f = parseKey(dates[0]);
+    setView({ y: f.getFullYear(), m: f.getMonth() });
+    void load();
+  }
+
+  async function saveMove(courseId: number, newDates: string[]) {
+    setSaving(true);
+    const { error } = await supabase.from("lesson_courses").update({ lesson_dates: newDates }).eq("id", courseId);
+    setSaving(false);
+    if (error) {
+      setError(friendlyError(error.message));
+      alert(`옮기지 못했어요.\n${friendlyError(error.message)}`);
+      return;
+    }
+    setMoving(null);
+    void load();
+  }
+
+  function pickLesson(date: string) {
+    const c = courses.find((x) => x.lesson_dates.includes(date));
+    if (c) setMoving({ course: c, date });
+  }
+
+  // 등록 시트 기본값: 가장 최근 묶음의 요일 · 횟수, 그 묶음이 끝난 다음 달부터
+  const latest = courses[courses.length - 1];
+  const sheetMonth = latest ? latest.lesson_dates[latest.lesson_dates.length - 1] : today;
+
+  return (
+    <>
+      <main className="mx-auto w-full max-w-md px-6 pb-36 pt-8">
+        <TabNav />
+
+        <p className="text-xs font-semibold uppercase tracking-[0.25em] text-zinc-400">Samyang Badminton</p>
+        <h1 className="mt-2 text-[34px] font-bold leading-tight tracking-tight">레슨</h1>
+        <p className="mt-1 text-[17px] text-zinc-500">
+          {course ? `매주 ${weekdayText(course.weekdays)}요일 · ` : ""}
+          {LESSON_TIME}
+        </p>
+
+        {!isSupabaseConfigured && (
+          <p className="mt-6 rounded-2xl bg-rose-50 p-4 text-[15px] text-rose-700">
+            Supabase 설정이 없습니다. <code>.env.local</code> 에 URL 과 키를 넣어 주세요.
+          </p>
+        )}
+        {error && <p className="mt-6 rounded-2xl bg-rose-50 p-4 text-[15px] text-rose-700">오류: {error}</p>}
+
+        {loading || !today || !view ? (
+          <p className="mt-16 text-center text-zinc-400">불러오는 중…</p>
+        ) : (
+          <>
+            {/* 다음 레슨 */}
+            <section className="mt-10">
+              {next && course ? (
+                <>
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-[15px] font-medium text-teal-700">
+                      {left === 0 ? "오늘" : left === 1 ? "내일" : `${left}일 뒤`} · 다음 레슨
+                    </p>
+                    <p className="text-[15px] tabular-nums text-zinc-400">
+                      {rounds[next]} / {course.lesson_dates.length}회
+                    </p>
+                  </div>
+                  <p className="mt-2 text-[40px] font-bold leading-none tracking-tight">{longLabel(next)}</p>
+                  <div className="mt-6 flex gap-1">
+                    {course.lesson_dates.map((d) => (
+                      <span
+                        key={d}
+                        className={`h-1.5 flex-1 rounded-full ${
+                          d < today ? "bg-zinc-900" : d === next ? "bg-teal-600" : "bg-zinc-200"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-3xl bg-zinc-50 px-6 py-8 text-center">
+                  <p className="text-xl font-semibold">예정된 레슨이 없어요</p>
+                  <p className="mt-1 text-[15px] text-zinc-500">아래 [새 레슨 등록]을 눌러 주세요</p>
+                </div>
+              )}
+            </section>
+
+            {/* 레슨비 · 계좌 */}
+            {course && (
+              <section className="mt-8">
+                <LessonFeeCard fee={course.lesson_fee} account={course.bank_account} />
+              </section>
+            )}
+
+            <div className="my-10 h-px bg-zinc-100" />
+
+            {/* 달력 */}
+            <section>
+              <div className="mb-4">
+                <MonthNav year={view.y} month={view.m} onChange={(y, m) => setView({ y, m })} />
+              </div>
+              <LessonCalendar
+                year={view.y}
+                month={view.m}
+                rounds={rounds}
+                today={today}
+                onPick={pickLesson}
+                pickable={(d) => d in rounds}
+              />
+              <MonthHolidays year={view.y} month={view.m} />
+              {Object.keys(rounds).length > 0 && (
+                <p className="mt-2 text-[13px] text-zinc-400">레슨 날짜를 누르면 다른 날로 옮길 수 있어요.</p>
+              )}
+            </section>
+
+            {/* 레슨 인원 */}
+            {course && (
+              <>
+                <div className="my-10 h-px bg-zinc-100" />
+                <section>
+                  <div className="mb-4 flex items-baseline justify-between">
+                    <h2 className="text-xl font-bold tracking-tight">레슨 인원</h2>
+                    <span className="text-[15px] tabular-nums text-zinc-400">{course.lesson_members.length}명</span>
+                  </div>
+                  <form
+                    onSubmit={addMember}
+                    className="mb-2 flex items-center rounded-full border border-zinc-200 bg-zinc-50 py-1.5 pl-5 pr-1.5 focus-within:border-zinc-900 focus-within:bg-white"
+                  >
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="이름을 입력하세요"
+                      className="min-w-0 flex-1 bg-transparent text-lg placeholder:text-zinc-400 focus:outline-none"
+                    />
+                    <button
+                      disabled={adding || !name.trim()}
+                      className="rounded-full bg-teal-700 px-5 py-2.5 text-[15px] font-semibold text-white disabled:opacity-40"
+                    >
+                      추가
+                    </button>
+                  </form>
+                  {course.lesson_members.length === 0 ? (
+                    <p className="py-6 text-center text-[15px] text-zinc-400">아직 등록된 인원이 없어요</p>
+                  ) : (
+                    <ul className="divide-y divide-zinc-100">
+                      {course.lesson_members.map((m, i) => (
+                        <li key={m.id} className="flex items-center gap-4 py-3.5">
+                          <span
+                            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg font-semibold ${
+                              TINTS[i % TINTS.length]
+                            }`}
+                          >
+                            {m.name.length >= 2 ? m.name.slice(-2, -1) : m.name}
+                          </span>
+                          <span className="flex-1 text-lg font-medium">{m.name}</span>
+                          <button
+                            onClick={() => removeMember(m.id, m.name)}
+                            className="rounded-full px-3 py-1.5 text-[15px] text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            빼기
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
+            )}
+          </>
+        )}
+      </main>
+
+      <div className="fixed inset-x-0 bottom-0 bg-gradient-to-t from-white via-white to-white/0 px-6 pb-6 pt-10">
+        <button
+          onClick={() => setSheetOpen(true)}
+          disabled={!today || !isSupabaseConfigured}
+          className="mx-auto block w-full max-w-md rounded-full bg-zinc-900 py-4 text-lg font-semibold text-white shadow-lg shadow-zinc-900/20 disabled:opacity-40"
+        >
+          새 레슨 등록
+        </button>
+      </div>
+
+      {moving && today && (
+        <MoveLessonSheet
+          course={moving.course}
+          from={moving.date}
+          today={today}
+          saving={saving}
+          onSave={(dates) => saveMove(moving.course.id, dates)}
+          onClose={() => setMoving(null)}
+        />
+      )}
+
+      {sheetOpen && today && (
+        <CreateCourseSheet
+          today={today}
+          initialWeekdays={latest?.weekdays ?? []}
+          initialCount={latest?.lesson_count ?? DEFAULT_COUNT}
+          initialMonth={sheetMonth ?? today}
+          saving={saving}
+          onSave={saveCourse}
+          onClose={() => setSheetOpen(false)}
+        />
+      )}
+    </>
+  );
+}
