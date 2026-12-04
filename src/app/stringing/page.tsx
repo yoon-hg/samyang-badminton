@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import TabNav from "@/components/TabNav";
+import KakaoShareButton from "@/components/KakaoShareButton";
 import { STATUSES, isSupabaseConfigured, supabase, type Status, type StringingOrder } from "@/lib/supabase";
 
 type Filter = "미입금" | "입금완료" | "전체";
@@ -16,6 +17,18 @@ function friendlyError(message: string) {
     return "줄매기 표가 예전 구조예요. SQL Editor 에서 supabase/schema.sql 의 줄매기 부분을 실행해 주세요.";
   }
   return message;
+}
+
+/** 카톡 공유 문구: 찾아갈 라켓(가게 완료 · 회수 전), 미입금 */
+function stringingShareText(orders: StringingOrder[]) {
+  const who = (list: StringingOrder[]) => list.map((o) => `${o.name}(${o.quantity})`).join(", ");
+  const ready = orders.filter((o) => o.status === "가게 완료" || o.status === "회수 전");
+  const unpaid = orders.filter((o) => !o.paid);
+  const lines = ["[삼양클럽 줄매기]"];
+  if (ready.length) lines.push(`🏸 라켓 찾아가세요: ${who(ready)}`);
+  if (unpaid.length) lines.push(`💰 미입금: ${who(unpaid)}`);
+  if (!ready.length && !unpaid.length) lines.push("찾아갈 라켓 · 미입금 없음");
+  return lines.join("\n");
 }
 
 const dateLabel = (iso: string) => {
@@ -319,6 +332,16 @@ export default function StringingPage() {
             ),
           )}
         </ul>
+      )}
+      {!selecting && orders.length > 0 && (
+        <div className="mt-8">
+          <KakaoShareButton
+            label="카톡으로 줄매기 현황 보내기"
+            makeText={() => stringingShareText(orders)}
+            path="/stringing"
+            buttonTitle="줄매기 보기"
+          />
+        </div>
       )}
       {!selecting && (
         <p className="mt-6 text-center text-[13px] text-zinc-400">

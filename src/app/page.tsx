@@ -6,6 +6,7 @@ import LessonCalendar, { MonthHolidays, MonthNav } from "@/components/LessonCale
 import CreateCourseSheet from "@/components/CreateCourseSheet";
 import MoveLessonSheet from "@/components/MoveLessonSheet";
 import LessonFeeCard from "@/components/LessonFeeCard";
+import KakaoShareButton from "@/components/KakaoShareButton";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
   DEFAULT_COUNT,
@@ -16,6 +17,7 @@ import {
   longLabel,
   parseKey,
   roundMap,
+  shortLabel,
   todayKey,
   weekdayText,
   type Attend,
@@ -37,6 +39,20 @@ function fetchCourses() {
     .select("*, lesson_members(id, course_id, name, attend, created_at)")
     .order("id")
     .order("id", { referencedTable: "lesson_members" });
+}
+
+/** 카톡 공유 문구: 기간 · 요일 · 시간, 참여 현황, 확인 전 이름 */
+function lessonShareText(c: LessonCourse) {
+  const by = (a: Attend) => c.lesson_members.filter((m) => m.attend === a);
+  const waiting = by("확인 전");
+  const lines = [
+    `[삼양클럽 레슨] ${shortLabel(c.lesson_dates[0])} ~ ${shortLabel(c.lesson_dates[c.lesson_dates.length - 1])}`,
+    `매주 ${weekdayText(c.weekdays)} ${LESSON_TIME} · ${c.lesson_dates.length}회`,
+    `참여 ${by("참여").length}명 · 확인 전 ${waiting.length}명 · 불참 ${by("불참").length}명`,
+  ];
+  if (waiting.length) lines.push(`확인 전: ${waiting.map((m) => m.name).join(", ")}`);
+  lines.push(waiting.length ? "참여 / 불참을 눌러 주세요 🙏" : "");
+  return lines.filter(Boolean).join("\n");
 }
 
 function friendlyError(message: string) {
@@ -350,6 +366,14 @@ export default function LessonsPage() {
                       ))}
                     </ul>
                   )}
+                  <div className="mt-6">
+                    <KakaoShareButton
+                      label="카톡으로 참여 확인 보내기"
+                      makeText={() => lessonShareText(memberCourse)}
+                      path="/"
+                      buttonTitle="참여 여부 누르기"
+                    />
+                  </div>
                 </section>
               </>
             )}
